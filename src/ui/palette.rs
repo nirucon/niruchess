@@ -392,10 +392,7 @@ fn read_toml(path: &Path) -> Option<toml::Value> {
 
 /// `~/.config/niruwm`, or `None` when this is not a NIRUX desktop.
 pub fn niruwm_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(dirs::config_dir)?;
+    let base = crate::config::config_base()?;
     let d = base.join("niruwm");
     d.join("config.toml").is_file().then_some(d)
 }

@@ -1,0 +1,6 @@
+# What NIRUX stages for niruchess as an app of a program generation (nirux
+# docs/design/gui-generations.md). Each source is a release asset listed in
+# SHA256SUMS; tools/release.sh publishes them and checks this file against them.
+bin niruchess
+desktop niruchess.desktop
+icon niruchess.svg

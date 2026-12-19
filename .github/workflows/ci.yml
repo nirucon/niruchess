@@ -1,0 +1,26 @@
+name: ci
+# Format, lint and tests on every push. Releases are built locally with
+# tools/release.sh; nothing is uploaded as an Actions artifact.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libx11-xcb-dev pkg-config
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --locked --release --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --release

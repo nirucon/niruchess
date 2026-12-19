@@ -1,5 +1,8 @@
 //! Settings in `~/.config/niruchess/config.toml` (on Windows
 //! `%APPDATA%\niruchess\config.toml`), and the folders for saved games.
+//!
+//! The folders are resolved here rather than with the dirs crate, whose
+//! helper dependency is MPL-licensed: XDG on Linux, `%APPDATA%` on Windows.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -93,9 +96,39 @@ pub fn clock_of(label: &str) -> Option<(u32, u32)> {
         .and_then(|&(_, b, i)| (b > 0).then_some((b, i)))
 }
 
+fn env_dir(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+fn home() -> Option<PathBuf> {
+    env_dir("HOME").or_else(|| env_dir("USERPROFILE"))
+}
+
+/// The user's configuration folder: `$XDG_CONFIG_HOME` or `~/.config`;
+/// `%APPDATA%` on Windows.
+pub fn config_base() -> Option<PathBuf> {
+    if cfg!(windows) {
+        env_dir("APPDATA")
+    } else {
+        env_dir("XDG_CONFIG_HOME").or_else(|| home().map(|h| h.join(".config")))
+    }
+}
+
+/// The user's data folder: `$XDG_DATA_HOME` or `~/.local/share`;
+/// `%APPDATA%` on Windows.
+pub fn data_base() -> Option<PathBuf> {
+    if cfg!(windows) {
+        env_dir("APPDATA")
+    } else {
+        env_dir("XDG_DATA_HOME").or_else(|| home().map(|h| h.join(".local/share")))
+    }
+}
+
 impl Config {
     pub fn dir() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("niruchess"))
+        config_base().map(|d| d.join("niruchess"))
     }
 
     pub fn path() -> Option<PathBuf> {
@@ -105,12 +138,12 @@ impl Config {
     /// Saved games: `~/.local/share/niruchess/games`
     /// (`%APPDATA%\niruchess\games` on Windows).
     pub fn games_dir() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("niruchess").join("games"))
+        data_base().map(|d| d.join("niruchess").join("games"))
     }
 
     /// The game in progress, saved on exit.
     pub fn current_game_path() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("niruchess").join("current.pgn"))
+        data_base().map(|d| d.join("niruchess").join("current.pgn"))
     }
 
     pub fn load() -> Config {

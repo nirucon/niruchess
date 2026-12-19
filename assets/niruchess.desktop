@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=NIRUCHESS
+GenericName=Chess
+Comment=Retro pixel-art chess: play the computer, a friend, or over the network
+Exec=niruchess
+TryExec=niruchess
+Icon=niruchess
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=chess;game;retro;pixel;network;
+StartupWMClass=niruchess

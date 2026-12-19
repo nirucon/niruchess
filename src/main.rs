@@ -94,6 +94,23 @@ fn main() {
                 println!("niruchess: wrote {} sounds to {dir}", Sfx::ALL.len());
                 return;
             }
+            // How long one frame takes to draw and scale at 1920x1080.
+            "--bench" => {
+                bench();
+                return;
+            }
+            // Packaging: the application icon as SVG and PNG.
+            "--write-icons" => {
+                let Some(dir) = args.get(i + 1) else {
+                    eprintln!("niruchess: --write-icons needs a folder");
+                    std::process::exit(2);
+                };
+                if let Err(e) = write_icons(Path::new(dir)) {
+                    eprintln!("niruchess: {e}");
+                    std::process::exit(1);
+                }
+                return;
+            }
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),
             // For automated tests: quit after N seconds and keep the last
@@ -401,9 +418,9 @@ impl ApplicationHandler<()> for Runner {
             return;
         }
         let now = Instant::now();
-        if animating {
+        if let Some(every) = animating {
             if now >= self.next_frame {
-                self.next_frame = now + Duration::from_millis(16);
+                self.next_frame = now + Duration::from_secs_f64(every);
                 if let Some(w) = &self.window {
                     w.request_redraw();
                 }
@@ -415,7 +432,7 @@ impl ApplicationHandler<()> for Runner {
                     w.request_redraw();
                 }
             }
-            // Wake now and then for clocks, the theme watch and toasts.
+            // Wake now and then for the theme watch and the network.
             el.set_control_flow(match self.exit_at {
                 Some(t) => ControlFlow::WaitUntil(t.min(now + Duration::from_millis(500))),
                 None => ControlFlow::WaitUntil(now + Duration::from_millis(1000)),
@@ -523,7 +540,11 @@ fn screenshots(dir: &Path, scale: u32) -> Result<usize, String> {
         for scene in scenes {
             let mut app = shot_app(pal, theme.clone());
             match scene {
-                "title" => app.screen = Screen::Title,
+                "title" => {
+                    app.fixed_time = Some(6.0);
+                    app.update();
+                    app.screen = Screen::Title;
+                }
                 "menu" => app.goto(Screen::Main),
                 "setup" => app.goto(Screen::SetupCpu),
                 "settings" => app.goto(Screen::Settings),
@@ -660,4 +681,94 @@ fn screenshots(dir: &Path, scale: u32) -> Result<usize, String> {
         }
     }
     Ok(n)
+}
+
+/// The application icon: a white knight on two board squares, 32x32
+/// pixels in the C64 palette.
+fn icon_canvas() -> Canvas {
+    let p = niruchess::ui::palette::Palette::builtin("c64");
+    let mut c = Canvas::new(32, 32);
+    for y in 0..32 {
+        for x in 0..32 {
+            let light = ((x / 16) + (y / 16)) % 2 == 0;
+            c.set(x, y, if light { p.light_sq } else { p.dark_sq });
+        }
+    }
+    c.rect(0, 0, 32, 32, p.bg);
+    niruchess::ui::sprites::draw_piece(&mut c, 5, 4, cozy_chess::Piece::Knight, &p.white, true);
+    c
+}
+
+fn write_icons(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let c = icon_canvas();
+    let mut svg = String::from(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"256\" height=\"256\" shape-rendering=\"crispEdges\">\n",
+    );
+    for y in 0..32 {
+        let mut x = 0;
+        while x < 32 {
+            let col = c.get(x, y);
+            let mut w = 1;
+            while x + w < 32 && c.get(x + w, y) == col {
+                w += 1;
+            }
+            svg.push_str(&format!(
+                "<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"1\" fill=\"#{col:06x}\"/>\n"
+            ));
+            x += w;
+        }
+    }
+    svg.push_str("</svg>\n");
+    std::fs::write(dir.join("niruchess.svg"), svg).map_err(|e| e.to_string())?;
+    for size in [48u32, 256] {
+        let k = (size / 32) as i32;
+        let mut big = Canvas::new(32 * k, 32 * k);
+        for y in 0..32 {
+            for x in 0..32 {
+                big.fill(x * k, y * k, k, k, c.get(x, y));
+            }
+        }
+        let name = format!("niruchess-{size}.png");
+        std::fs::write(
+            dir.join(&name),
+            canvas::png(big.w as u32, big.h as u32, &big.px),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn bench() {
+    let mut app = shot_app("c64", None);
+    play_moves(
+        &mut app,
+        "e4 e5 Nf3 Nc6 Bb5 a6",
+        Mode::Cpu {
+            human: cozy_chess::Color::White,
+            level: 3,
+        },
+        Some((300, 0)),
+    );
+    let mut c = Canvas::new(W, H);
+    let (ww, wh) = (1920u32, 1080u32);
+    let mut out = vec![0u32; (ww * wh) as usize];
+    let mut crt = Crt::new();
+    for (label, use_crt) in [("plain", false), ("crt", true)] {
+        let t = Instant::now();
+        let n = 120;
+        for _ in 0..n {
+            app.draw(&mut c);
+            canvas::present(
+                &c,
+                &mut out,
+                ww,
+                wh,
+                0,
+                if use_crt { Some(&mut crt) } else { None },
+            );
+        }
+        let per = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+        println!("{label}: {per:.2} ms per frame at {ww}x{wh}");
+    }
 }

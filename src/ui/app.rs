@@ -2294,9 +2294,9 @@ impl App {
 
     // ── Time ────────────────────────────────────────────────────────────
 
-    /// Advance timers, the computer and the network. Returns true while
-    /// something moves on screen (redraw every frame).
-    pub fn update(&mut self) -> bool {
+    /// Advance timers, the computer and the network. Returns the time in
+    /// seconds until the next frame is due, or None when nothing moves.
+    pub fn update(&mut self) -> Option<f64> {
         let now = self
             .fixed_time
             .unwrap_or_else(|| self.t0.elapsed().as_secs_f64());
@@ -2327,22 +2327,36 @@ impl App {
         }
         self.poll_net();
         self.tick_match(dt);
-        let animating = match self.screen {
-            Screen::Title | Screen::Main | Screen::Hosting | Screen::Connecting | Screen::Join => {
-                true
-            }
-            Screen::Play => self.m.as_ref().is_some_and(|m| {
-                m.anim.is_some()
-                    || m.thinking.is_some()
-                    || m.drag.is_some()
-                    || m.clock.is_some()
+        // How soon the screen needs a new frame: smooth for movement,
+        // slower for blinking and clocks, and not at all when still.
+        let fast: f64 = 1.0 / 60.0;
+        let mid: f64 = 1.0 / 30.0;
+        let slow: f64 = 0.1;
+        let want = match self.screen {
+            Screen::Play => self.m.as_ref().and_then(|m| {
+                if m.anim.is_some() || m.drag.is_some() {
+                    Some(fast)
+                } else if m.thinking.is_some()
+                    || m.cpu_result.is_some()
                     || m.game.in_check()
                     || m.over_at.is_some_and(|t| now - t < 3.0)
                     || m.net == Some(NetState::Reconnecting)
+                {
+                    Some(mid)
+                } else if m.clock.is_some() || self.kbd || m.game.is_over() {
+                    Some(slow)
+                } else {
+                    None
+                }
             }),
-            _ => self.edit.is_some(),
+            Screen::Pause | Screen::ConfirmResign => Some(0.25),
+            _ => Some(mid),
         };
-        animating || self.toast.is_some() || !self.pending_sfx.is_empty()
+        let extra = (self.toast.is_some() || !self.pending_sfx.is_empty()).then_some(slow);
+        match (want, extra) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     fn tick_match(&mut self, dt: f64) {
@@ -2549,7 +2563,13 @@ mod tests {
         a.start_cpu();
         a.try_move(Square::E2, Square::E4);
         assert_eq!(a.m.as_ref().unwrap().game.len(), 1);
-        assert!(pump(&mut [&mut a], 10.0, |x| x[0].m.as_ref().unwrap().game.len() == 2));
+        assert!(pump(&mut [&mut a], 10.0, |x| x[0]
+            .m
+            .as_ref()
+            .unwrap()
+            .game
+            .len()
+            == 2));
         a.undo();
         assert_eq!(a.m.as_ref().unwrap().game.len(), 0);
         // An illegal move changes nothing.
@@ -2562,7 +2582,13 @@ mod tests {
         let mut a = app();
         a.start_hotseat();
         let g = Game::from_fen("8/1P3k2/8/8/8/8/5K2/8 w - - 0 1").unwrap();
-        a.m = Some(Match::new(g, Mode::Hotseat, ["A".into(), "B".into()], None, 0.0));
+        a.m = Some(Match::new(
+            g,
+            Mode::Hotseat,
+            ["A".into(), "B".into()],
+            None,
+            0.0,
+        ));
         a.try_move(Square::B7, Square::B8);
         assert!(a.m.as_ref().unwrap().promo.is_some());
         a.input(Input::Key(Key::Char('n')));
@@ -2599,42 +2625,92 @@ mod tests {
         let mut host = app();
         host.cfg.color = "white".into();
         host.start_host();
-        let port = host.net.as_ref().and_then(|n| n.local_port()).expect("listening");
+        let port = host
+            .net
+            .as_ref()
+            .and_then(|n| n.local_port())
+            .expect("listening");
         let mut guest = app();
         guest.cfg.player_name = "GUEST".into();
         guest.connect(format!("127.0.0.1:{port}"));
-        assert!(pump(&mut [&mut host, &mut guest], 8.0, |x| x.iter().all(|a| a.screen == Screen::Play)));
-        assert_eq!(host.m.as_ref().unwrap().mode, Mode::Net { me: Color::White });
-        assert_eq!(guest.m.as_ref().unwrap().mode, Mode::Net { me: Color::Black });
+        assert!(pump(&mut [&mut host, &mut guest], 8.0, |x| x
+            .iter()
+            .all(|a| a.screen == Screen::Play)));
+        assert_eq!(
+            host.m.as_ref().unwrap().mode,
+            Mode::Net { me: Color::White }
+        );
+        assert_eq!(
+            guest.m.as_ref().unwrap().mode,
+            Mode::Net { me: Color::Black }
+        );
         assert_eq!(host.m.as_ref().unwrap().names[1], "GUEST");
         // The guest may not move for White.
         guest.try_move(Square::E2, Square::E4);
         assert_eq!(guest.m.as_ref().unwrap().game.len(), 0);
         host.try_move(Square::E2, Square::E4);
-        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[1].m.as_ref().unwrap().game.len() == 1));
+        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[1]
+            .m
+            .as_ref()
+            .unwrap()
+            .game
+            .len()
+            == 1));
         guest.try_move(Square::E7, Square::E5);
-        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[0].m.as_ref().unwrap().game.len() == 2));
-        assert_eq!(host.m.as_ref().unwrap().game.uci_moves(), guest.m.as_ref().unwrap().game.uci_moves());
+        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[0]
+            .m
+            .as_ref()
+            .unwrap()
+            .game
+            .len()
+            == 2));
+        assert_eq!(
+            host.m.as_ref().unwrap().game.uci_moves(),
+            guest.m.as_ref().unwrap().game.uci_moves()
+        );
         // A draw offer declined, then a resignation.
         guest.offer_draw();
-        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[0].m.as_ref().unwrap().peer_draw_offer));
+        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[0]
+            .m
+            .as_ref()
+            .unwrap()
+            .peer_draw_offer));
         host.input(Input::Key(Key::Char('n')));
-        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| !x[1].m.as_ref().unwrap().my_draw_offer));
+        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| !x[1]
+            .m
+            .as_ref()
+            .unwrap()
+            .my_draw_offer));
         guest.resign();
-        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[0].m.as_ref().unwrap().game.is_over()));
+        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[0]
+            .m
+            .as_ref()
+            .unwrap()
+            .game
+            .is_over()));
         assert_eq!(
             host.m.as_ref().unwrap().game.outcome,
-            Some(Outcome::Resigned { winner: Color::White })
+            Some(Outcome::Resigned {
+                winner: Color::White
+            })
         );
         // Rematch: colours swap.
         host.offer_rematch();
-        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[1].m.as_ref().unwrap().peer_rematch));
+        assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| x[1]
+            .m
+            .as_ref()
+            .unwrap()
+            .peer_rematch));
         guest.offer_rematch();
         assert!(pump(&mut [&mut host, &mut guest], 8.0, |x| {
-            x[0].m.as_ref().is_some_and(|m| m.mode == Mode::Net { me: Color::Black } && m.game.is_empty())
+            x[0].m
+                .as_ref()
+                .is_some_and(|m| m.mode == Mode::Net { me: Color::Black } && m.game.is_empty())
         }));
         assert!(pump(&mut [&mut host, &mut guest], 5.0, |x| {
-            x[1].m.as_ref().is_some_and(|m| m.mode == Mode::Net { me: Color::White })
+            x[1].m
+                .as_ref()
+                .is_some_and(|m| m.mode == Mode::Net { me: Color::White })
         }));
     }
 }
