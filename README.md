@@ -58,7 +58,7 @@ suite as an optional extra.
 nirux extras install niruchess
 ```
 
-**Other Linux (x86_64, glibc 2.36 or newer, X11 or XWayland):** download
+**Other Linux (x86_64, glibc 2.34 or newer, X11 or XWayland):** download
 `niruchess-VERSION-x86_64-linux.tar.gz` from the
 [releases](https://github.com/nirucon/niruchess/releases), unpack it, and
 run `./install.sh` (or `./install.sh --uninstall`). It installs to

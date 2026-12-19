@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+- NIRUX: the app descriptor asks NIRUX to allow network games through the
+  firewall from the local network when it is on (TCP 7464, UDP 7465).
+- The README states the real glibc floor of the Linux build: 2.34.
+
 ## 1.0.0 (2026-12-19)
 
 The first release.

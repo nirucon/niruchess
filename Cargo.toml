@@ -1,6 +1,6 @@
 [package]
 name = "niruchess"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 rust-version = "1.85"
 description = "NIRUCHESS, a retro pixel-art chess game: play the computer, a friend at the same computer, or over the local network and Tailscale"

@@ -80,7 +80,7 @@ find "$w" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
 (cd "$r" && sha256sum -c --quiet SHA256SUMS)
 # nirux-app names only files that are release assets.
 while read -r kind src _; do
-  case $kind in ''|'#'*) continue ;; esac
+  case $kind in ''|'#'*|post|pkg|needs|gendesktop) continue ;; esac
   [[ -f $r/$src ]] || { echo "release: nirux-app names $src, which is not an asset" >&2; exit 1; }
 done < nirux-app
 echo "release: $r"

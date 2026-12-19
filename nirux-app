@@ -4,3 +4,6 @@
 bin niruchess
 desktop niruchess.desktop
 icon niruchess.svg
+# With the firewall on, NIRUX allows LAN games (TCP 7464, UDP 7465) from the
+# local network: app_post_niruchess in nirux src/53-apps.sh.
+post niruchess
